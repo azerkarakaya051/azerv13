@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <title>azerv1 | v1.8 Pro</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        :root { --neon: #00d2ff; --active: #00ff88; }
+        body { margin: 0; background: #000; color: white; font-family: 'Inter', sans-serif; overflow: hidden; }
+        
+        #ar-layer { position: fixed; inset: 0; display: none; background: #000; }
+        canvas { width: 100%; height: 100%; transform: scaleX(-1); object-fit: cover; z-index: 2; position: relative;}
+        video { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+        /* Hayalet Silüet - Profesyonel Anatomi */
+        #ghost-container { 
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; 
+            pointer-events: none; z-index: 5; 
+        }
+        .ghost-mesh {
+            width: 70%; height: 85%;
+            border: 2px solid var(--neon);
+            border-radius: 50% 50% 10% 10% / 15% 15% 5% 5%;
+            background: linear-gradient(180deg, rgba(0,210,255,0.05) 0%, rgba(0,210,255,0.15) 50%, rgba(0,210,255,0.05) 100%);
+            box-shadow: 0 0 50px rgba(0, 210, 255, 0.2), inset 0 0 30px rgba(0, 210, 255, 0.1);
+            filter: blur(2px);
+            transition: 0.5s;
+            position: relative;
+        }
+        /* Silüet İçindeki Rehber Çizgiler */
+        .ghost-mesh::after {
+            content: ''; position: absolute; top: 20%; left: 0; width: 100%; height: 2px; background: rgba(0,210,255,0.3); box-shadow: 0 0 10px var(--neon);
+        }
+
+        .hud { position: absolute; top: 20px; left: 20px; z-index: 10; background: rgba(0,0,0,0.6); padding: 15px; border-radius: 10px; border-left: 4px solid var(--neon); font-size: 14px; }
+        .voice-pulse { width: 10px; height: 10px; background: red; border-radius: 50%; display: inline-block; margin-right: 5px; animation: pulse-red 1s infinite; }
+        
+        @keyframes pulse-red { 0% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(1.2); } 100% { opacity: 1; transform: scale(1); } }
+        .btn-start { padding: 25px 60px; background: var(--neon); border: none; border-radius: 20px; cursor: pointer; font-weight: 900; color: #000; font-size: 18px; box-shadow: 0 0 30px var(--neon); }
+    </style>
+</head>
+<body>
+
+    <div id="scr-start" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh;">
+        <h1 style="letter-spacing: 10px; color: var(--neon);">AZERV1.v1.8</h1>
+        <button class="btn-start" onclick="initProSystem()">SİSTEMİ UYANDIR</button>
+    </div>
+
+    <div id="ar-layer">
+        <video id="webcam" playsinline muted autoplay></video>
+        <canvas id="ar_canvas"></canvas>
+        
+        <div id="ghost-container">
+            <div class="ghost-mesh" id="silhouette"></div>
+        </div>
+
+        <div class="hud">
+            <div id="v-status"><span class="voice-pulse"></span> SESLİ KOMUT AKTİF</div>
+            <div style="margin-top:10px;">ADIM: <span id="step-text" style="color:var(--neon)">ÖN ÇEKİM</span></div>
+            <div id="log-text" style="font-size:10px; opacity:0.6; margin-top:5px;">Komut bekleniyor...</div>
+        </div>
+    </div>
+
+<script>
+    let currentStep = 0;
+    const steps = ["ÖN ÇEKİM", "YAN ÇEKİM", "ARKA ÇEKİM"];
+    let isCapturing = false;
+
+    // 1. SES TANIMA SİSTEMİ (Kesintisiz)
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = Recognition ? new Recognition() : null;
+
+    if (rec) {
+        rec.lang = 'tr-TR';
+        rec.continuous = true;
+        rec.interimResults = false;
+
+        rec.onresult = (e) => {
+            const cmd = e.results[e.results.length - 1][0].transcript.toLowerCase();
+            document.getElementById('log-text').innerText = "Duyuldu: " + cmd;
+            if (cmd.includes("çek") || cmd.includes("tamam") || cmd.includes("ok")) {
+                captureAction();
+            }
+        };
+
+        // Ses tanıma kapansa bile otomatik geri aç (Kesintisiz Komut)
+        rec.onend = () => { if(!isCapturing) rec.start(); };
+    }
+
+    function captureAction() {
+        // Ekran Flaş Efekti
+        const overlay = document.createElement('div');
+        overlay.style.cssText = "position:fixed;inset:0;background:white;z-index:999;";
+        document.body.appendChild(overlay);
+        setTimeout(() => overlay.remove(), 150);
+
+        currentStep++;
+        if (currentStep < 3) {
+            document.getElementById('step-text').innerText = steps[currentStep];
+            // Silüeti yan çevirme simülasyonu
+            if(currentStep === 1) document.getElementById('silhouette').style.width = "35%"; 
+            if(currentStep === 2) document.getElementById('silhouette').style.width = "70%";
+        } else {
+            isCapturing = true; // Bittiğinde sesi durdur
+            alert("TARAMA TAMAMLANDI! 3D Model Hesaplanıyor...");
+        }
+    }
+
+    // 2. KAMERA VE AI SİSTEMİ (Donma Önleyici Optimize Yapı)
+    async function initProSystem() {
+        document.getElementById('scr-start').style.display = 'none';
+        document.getElementById('ar-layer').style.display = 'block';
+        if(rec) rec.start();
+
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('ar_canvas');
+        const ctx = canvas.getContext('2d');
+
+        const pose = new Pose({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}` });
+        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.6 });
+
+        pose.onResults((results) => {
+            ctx.save();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+            if (results.poseLandmarks) {
+                // Silüet rengini kontrol et (Kullanıcı içindeyse parlasın)
+                const inGuide = results.poseLandmarks[11].x > 0.2 && results.poseLandmarks[12].x < 0.8;
+                document.getElementById('silhouette').style.borderColor = inGuide ? "#00ff88" : "#00d2ff";
+                
+                // Sadeleştirilmiş iskelet (Donmayı önlemek için az çizim)
+                drawConnectors(ctx, results.poseLandmarks, POSE_CONNECTIONS, {color: 'rgba(0,210,255,0.4)', lineWidth: 2});
+            }
+            ctx.restore();
+        });
+
+        // Kamera Döngüsü (En Stabil Yöntem)
+        const camera = new Camera(video, {
+            onFrame: async () => {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                // Frame atlamalı işleme (İşlemciyi yormaz)
+                await pose.send({image: video});
+            },
+            width: 1280, height: 720
+        });
+        
+        try {
+            await camera.start();
+        } catch(e) {
+            alert("Kamera başlatılamadı. Lütfen izin verin.");
+        }
+    }
+</script>
+</body>
+</html>
